@@ -32,9 +32,11 @@
  *
  * The session captures changes made by the connection it was created on.
  * It must be used on the same thread/connection, and must be disposed before
- * the connection is closed. Call Dispose() to release the native session; the
- * finalizer only releases managed state. A session is not reset by Generate();
- * create a new session per transaction.
+ * the connection is closed. Call Dispose() to release the native session and
+ * the filter callback state; the finalizer intentionally does not delete
+ * native state, because deleting a session from the finalizer thread can race
+ * with the connection. A session is not reset by Generate(); create a new
+ * session per transaction.
  *
  * Enabled on platforms whose shipped SQLCipher build has the session
  * extension (Windows, Linux, Android, iOS, tvOS, macOS and WebGL).
@@ -309,8 +311,12 @@ namespace SQLite
                 _session = IntPtr.Zero;
             }
 
-            if (_filterHandle.IsAllocated)
+            if (disposing && _filterHandle.IsAllocated)
                 _filterHandle.Free();
+            // On the finalizer path the native session is leaked, so its
+            // xFilter callback context must stay allocated too. Freeing the
+            // GCHandle here would leave the native session with a dangling
+            // pCtx the next time the connection writes a table.
 
             _connection = null;
             _tableFilter = null;
