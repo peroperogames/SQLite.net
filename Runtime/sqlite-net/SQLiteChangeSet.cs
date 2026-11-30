@@ -5,13 +5,21 @@
  *
  * Typical client usage:
  *
- *   using (var session = db.BeginChangeSet(t => t != "LocalSettings"))
- *   using (var tx = ...) // or db.RunInTransaction(...)
+ *   var changeSet = db.CaptureChangeSet(() =>
  *   {
  *       // write through SQLTable / SQLObject / Insert / Update / Delete
- *       db.RunInTransaction(() => { ... });
- *       var changeSet = session.Generate();
- *       Upload(changeSet.Data);
+ *   }, table => table != "LocalSettings");
+ *   Upload(changeSet.Data);
+ *
+ *   // Manual session: always check the filter before the transaction commits.
+ *   using (var session = db.BeginChangeSet(table => table != "LocalSettings"))
+ *   {
+ *       db.RunInTransaction(() =>
+ *       {
+ *           // write ...
+ *           session.ThrowIfFilterFailed();
+ *       });
+ *       Upload(session.Generate().Data);
  *   }
  *
  * Typical server usage:
@@ -24,8 +32,9 @@
  *
  * The session captures changes made by the connection it was created on.
  * It must be used on the same thread/connection, and must be disposed before
- * the connection is closed. A session is not reset by Generate(); create a
- * new session per transaction.
+ * the connection is closed. Call Dispose() to release the native session; the
+ * finalizer only releases managed state. A session is not reset by Generate();
+ * create a new session per transaction.
  *
  * Enabled on platforms whose shipped SQLCipher build has the session
  * extension (Windows, Linux, Android, iOS, tvOS, macOS and WebGL).
@@ -283,25 +292,20 @@ namespace SQLite
 
             _disposed = true;
 
-            if (_session != IntPtr.Zero)
+            if (disposing && _session != IntPtr.Zero)
             {
                 // If the connection is already closed, deleting the session
                 // would hand a dangling sqlite3* to native code. Leak the
                 // native session instead of crashing with use-after-free.
                 if (_connection != null && _connection.Handle != IntPtr.Zero)
-                {
-                    try
-                    {
-                        SQLite3.SessionDelete(_session);
-                    }
-                    catch
-                    {
-                        // Never let a finalizer throw. Explicit Dispose keeps
-                        // propagating the native failure.
-                        if (disposing)
-                            throw;
-                    }
-                }
+                    SQLite3.SessionDelete(_session);
+                _session = IntPtr.Zero;
+            }
+            else
+            {
+                // Never delete a native session from the finalizer thread: it
+                // may race with a connection still in use on another thread.
+                // The native session is intentionally leaked in this case.
                 _session = IntPtr.Zero;
             }
 

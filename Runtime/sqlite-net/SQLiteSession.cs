@@ -128,8 +128,11 @@ namespace SQLite
         [DllImport(LibraryPath, EntryPoint = "sqlite3changeset_new", CallingConvention = CallingConvention.Cdecl)]
         public static extern Result ChangesetNew(IntPtr pIter, int iVal, out IntPtr ppValue);
 
+        // Matches sqlite3changeset_pk's own parameter name.
+        // ReSharper disable InconsistentNaming
         [DllImport(LibraryPath, EntryPoint = "sqlite3changeset_pk", CallingConvention = CallingConvention.Cdecl)]
         public static extern Result ChangesetPk(IntPtr pIter, out IntPtr pabPK, out int pnCol);
+        // ReSharper restore InconsistentNaming
 
         [DllImport(LibraryPath, EntryPoint = "sqlite3changeset_finalize", CallingConvention = CallingConvention.Cdecl)]
         public static extern Result ChangesetFinalize(IntPtr pIter);
