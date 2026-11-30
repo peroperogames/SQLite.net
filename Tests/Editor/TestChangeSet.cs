@@ -4,6 +4,15 @@ using System.Linq;
 using NUnit.Framework;
 using SQLite;
 
+// The fixtures dispose connections at the end of each test while synchronous
+// callbacks (RunInTransaction, ApplyTo, CaptureChangeSet) run inside the test body.
+// ReSharper disable AccessToDisposedClosure
+
+// Model properties are written and read through sqlite-net queries.
+// ReSharper disable UnusedAutoPropertyAccessor.Global
+// ReSharper disable UnusedAutoPropertyAccessor.Local
+
+// ReSharper disable once CheckNamespace
 namespace Gilzoide.SqliteNet.Tests.Editor
 {
     [Table("cs_rows")]
@@ -128,13 +137,15 @@ namespace Gilzoide.SqliteNet.Tests.Editor
         public void ConflictCanBeReplaced()
         {
             var changeset = CreateUpdateConflict(out var a, out var b);
-            using var _a = a;
-            using var _b = b;
+            using var connectionA = a;
+            using var connectionB = b;
 
             var conflicts = 0;
             changeset.ApplyTo(b, conflict =>
             {
                 conflicts++;
+                Assert.IsFalse(conflict.IsIndirect);
+                Assert.AreEqual(3, conflict.ColumnCount);
                 Assert.AreEqual("cs_rows", conflict.Table);
                 Assert.AreEqual(SQLiteChangeSetOperation.Update, conflict.Operation);
                 return SQLiteChangeSetConflictAction.Replace;
@@ -148,11 +159,11 @@ namespace Gilzoide.SqliteNet.Tests.Editor
         public void ConflictCanBeOmitted()
         {
             var changeset = CreateUpdateConflict(out var a, out var b);
-            using var _a = a;
-            using var _b = b;
+            using var connectionA = a;
+            using var connectionB = b;
 
             var conflicts = 0;
-            changeset.ApplyTo(b, conflict =>
+            changeset.ApplyTo(b, _ =>
             {
                 conflicts++;
                 return SQLiteChangeSetConflictAction.Omit;
@@ -166,12 +177,13 @@ namespace Gilzoide.SqliteNet.Tests.Editor
         public void ConflictAbortThrowsAndLeavesTargetUnchanged()
         {
             var changeset = CreateUpdateConflict(out var a, out var b);
-            using var _a = a;
-            using var _b = b;
+            using var connectionA = a;
+            using var connectionB = b;
 
             var exception = Assert.Throws<SQLiteChangeSetConflictException>(
                 () => changeset.ApplyTo(b, SQLiteChangeSetConflictAction.Abort));
 
+            Assert.AreEqual(3, exception.Conflict.ColumnCount);
             Assert.AreEqual("cs_rows", exception.Conflict.Table);
             Assert.AreEqual(SQLiteChangeSetOperation.Update, exception.Conflict.Operation);
             Assert.AreEqual("old", b.Find<ChangeSetRow>(1).Name);
@@ -198,6 +210,8 @@ namespace Gilzoide.SqliteNet.Tests.Editor
 
             var update = changes.Single(change => change.Operation == SQLiteChangeSetOperation.Update);
             Assert.AreEqual("cs_rows", update.Table);
+            Assert.AreEqual(3, update.ColumnCount);
+            Assert.IsFalse(update.IsIndirect);
             Assert.IsTrue(update.IsPrimaryKey(0));
             Assert.AreEqual("a", update.GetOld(1));
             Assert.AreEqual("new", update.GetNew(1));
@@ -367,7 +381,7 @@ namespace Gilzoide.SqliteNet.Tests.Editor
             Assert.Throws<InvalidOperationException>(() =>
                 a.CaptureChangeSet(
                     () => a.Insert(new ChangeSetRow { Id = 1, Name = "x", Value = 1 }),
-                    table => throw new InvalidOperationException("filter failed")));
+                    _ => throw new InvalidOperationException("filter failed")));
 
             Assert.AreEqual(0, a.Table<ChangeSetRow>().Count());
         }
@@ -420,7 +434,7 @@ namespace Gilzoide.SqliteNet.Tests.Editor
             });
 
             var changeset = session.Generate();
-            changeset.ApplyTo(b, table => table == "cs_rows");
+            changeset.ApplyTo(b, table => table == "cs_rows", SQLiteChangeSetConflictAction.Abort);
 
             Assert.AreEqual(1, b.Table<ChangeSetRow>().Count());
             Assert.AreEqual(0, b.Table<ChangeSetOtherRow>().Count());
@@ -509,7 +523,16 @@ namespace Gilzoide.SqliteNet.Tests.Editor
             }
             finally
             {
-                try { Directory.Delete(directory, true); } catch { }
+                try
+                {
+                    Directory.Delete(directory, true);
+                }
+                catch (IOException)
+                {
+                }
+                catch (UnauthorizedAccessException)
+                {
+                }
             }
         }
     }
