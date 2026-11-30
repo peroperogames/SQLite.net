@@ -41,6 +41,10 @@ using System.Runtime.ExceptionServices;
 using System.Runtime.InteropServices;
 using System.Text;
 
+// Names mirror the SQLite session API and the folder layout used by the rest of
+// this package, so the ReSharper naming defaults do not apply here.
+// ReSharper disable InconsistentNaming
+// ReSharper disable once CheckNamespace
 namespace SQLite
 {
     public static class SQLiteChangeSetExtensions
@@ -87,6 +91,8 @@ namespace SQLite
                     // Filter failures happen on the native write path. Check
                     // before the transaction commits so a bad filter rolls the
                     // whole transaction back instead of silently dropping rows.
+                    // The callback runs synchronously, before the using scope exits.
+                    // ReSharper disable once AccessToDisposedClosure
                     session.ThrowIfFilterFailed();
                 });
                 return session.Generate();
@@ -482,7 +488,7 @@ namespace SQLite
         public void ApplyTo(
             SQLiteConnection connection,
             Func<string, bool> tableFilter,
-            SQLiteChangeSetConflictAction defaultAction = SQLiteChangeSetConflictAction.Abort)
+            SQLiteChangeSetConflictAction defaultAction)
         {
             if (connection == null)
                 throw new ArgumentNullException(nameof(connection));
