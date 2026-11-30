@@ -359,6 +359,125 @@ namespace Gilzoide.SqliteNet.Tests.Editor
         }
 
         [Test]
+        public void FilterExceptionRollsBackCapture()
+        {
+            using var a = Open();
+            a.CreateTable<ChangeSetRow>();
+
+            Assert.Throws<InvalidOperationException>(() =>
+                a.CaptureChangeSet(
+                    () => a.Insert(new ChangeSetRow { Id = 1, Name = "x", Value = 1 }),
+                    table => throw new InvalidOperationException("filter failed")));
+
+            Assert.AreEqual(0, a.Table<ChangeSetRow>().Count());
+        }
+
+        [Test]
+        public void SessionCanBeDisposedAfterConnection()
+        {
+            var a = Open();
+            a.CreateTable<ChangeSetRow>();
+            var session = a.BeginChangeSet();
+            a.Dispose();
+
+            Assert.DoesNotThrow(() => session.Dispose());
+        }
+
+        [Test]
+        public void MissingRowConflictIsNotFound()
+        {
+            using var a = Open();
+            using var b = Open();
+            a.CreateTable<ChangeSetRow>();
+            b.CreateTable<ChangeSetRow>();
+            a.Insert(new ChangeSetRow { Id = 1, Name = "a", Value = 1 });
+
+            using var session = a.BeginChangeSet();
+            a.RunInTransaction(() => a.Update(new ChangeSetRow { Id = 1, Name = "new", Value = 2 }));
+            var changeset = session.Generate();
+
+            var exception = Assert.Throws<SQLiteChangeSetConflictException>(
+                () => changeset.ApplyTo(b, SQLiteChangeSetConflictAction.Abort));
+
+            Assert.AreEqual(SQLiteChangeSetConflictType.NotFound, exception.Conflict.Type);
+        }
+
+        [Test]
+        public void ApplyTableFilterSkipsOtherTables()
+        {
+            using var a = Open();
+            using var b = Open();
+            a.CreateTable<ChangeSetRow>();
+            a.CreateTable<ChangeSetOtherRow>();
+            b.CreateTable<ChangeSetRow>();
+            b.CreateTable<ChangeSetOtherRow>();
+
+            using var session = a.BeginChangeSet();
+            a.RunInTransaction(() =>
+            {
+                a.Insert(new ChangeSetRow { Id = 1, Name = "captured", Value = 1 });
+                a.Insert(new ChangeSetOtherRow { Id = 1, Name = "skipped" });
+            });
+
+            var changeset = session.Generate();
+            changeset.ApplyTo(b, table => table == "cs_rows");
+
+            Assert.AreEqual(1, b.Table<ChangeSetRow>().Count());
+            Assert.AreEqual(0, b.Table<ChangeSetOtherRow>().Count());
+        }
+
+        [Test]
+        public void DataIsDefensiveCopy()
+        {
+            using var a = Open();
+            using var b = Open();
+            a.CreateTable<ChangeSetRow>();
+            b.CreateTable<ChangeSetRow>();
+
+            var changeset = a.CaptureChangeSet(
+                () => a.Insert(new ChangeSetRow { Id = 1, Name = "payload", Value = 1 }));
+
+            var copy = changeset.Data;
+            var length = changeset.Length;
+            copy[0] ^= 0xFF;
+
+            Assert.AreEqual(length, changeset.Length);
+            changeset.ApplyTo(b);
+            Assert.AreEqual(1, b.Table<ChangeSetRow>().Count());
+        }
+
+        [Test]
+        public void UnmodifiedColumnsHaveNoNewValue()
+        {
+            using var a = Open();
+            a.CreateTable<ChangeSetRow>();
+            a.Insert(new ChangeSetRow { Id = 1, Name = "a", Value = 1 });
+
+            using var session = a.BeginChangeSet();
+            a.RunInTransaction(() => a.Execute("UPDATE cs_rows SET Name = 'new' WHERE Id = 1"));
+            var change = session.Generate().Changes.Single();
+
+            Assert.IsTrue(change.TryGetNew(1, out var name));
+            Assert.AreEqual("new", name);
+            Assert.IsFalse(change.TryGetNew(2, out _));
+            Assert.IsTrue(change.TryGetOld(0, out _));
+        }
+
+        [Test]
+        public void ExplicitNullIsPresent()
+        {
+            using var a = Open();
+            a.CreateTable<ChangeSetRow>();
+
+            using var session = a.BeginChangeSet();
+            a.RunInTransaction(() => a.Insert(new ChangeSetRow { Id = 1, Name = null, Value = 0 }));
+            var change = session.Generate().Changes.Single();
+
+            Assert.IsTrue(change.TryGetNew(1, out var value));
+            Assert.IsNull(value);
+        }
+
+        [Test]
         public void EncryptedDatabaseSessionWorks()
         {
             var directory = Path.Combine(Path.GetTempPath(), "sqlite-net-changeset-" + Guid.NewGuid().ToString("N"));
