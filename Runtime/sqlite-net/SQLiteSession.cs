@@ -21,6 +21,10 @@
 using System;
 using System.Runtime.InteropServices;
 
+// Names mirror the native SQLite API and the folder layout used by the rest of
+// this package, so the ReSharper naming defaults do not apply here.
+// ReSharper disable InconsistentNaming
+// ReSharper disable once CheckNamespace
 namespace SQLite
 {
     /// <summary>
@@ -129,7 +133,7 @@ namespace SQLite
         public static extern Result ChangesetNew(IntPtr pIter, int iVal, out IntPtr ppValue);
 
         [DllImport(LibraryPath, EntryPoint = "sqlite3changeset_pk", CallingConvention = CallingConvention.Cdecl)]
-        public static extern Result ChangesetPk(IntPtr pIter, out IntPtr pabPK, out int pnCol);
+        public static extern Result ChangesetPk(IntPtr pIter, out IntPtr pabPk, out int pnCol);
 
         [DllImport(LibraryPath, EntryPoint = "sqlite3changeset_finalize", CallingConvention = CallingConvention.Cdecl)]
         public static extern Result ChangesetFinalize(IntPtr pIter);
