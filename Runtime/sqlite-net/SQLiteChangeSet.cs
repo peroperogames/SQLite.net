@@ -557,45 +557,48 @@ namespace SQLite
             if (data.Length == 0)
                 return;
 
-            var context = new ApplyContext(conflictHandler, tableFilter);
-            var handle = GCHandle.Alloc(context, GCHandleType.Normal);
-            var filterCallback = tableFilter == null
-                ? null
-                : (SQLiteChangeSetTableFilterCallback)OnApplyTableFilter;
-
-            try
+            connection.RunInTransaction(() =>
             {
-                unsafe
+                var context = new ApplyContext(conflictHandler, tableFilter);
+                var handle = GCHandle.Alloc(context, GCHandleType.Normal);
+                var filterCallback = tableFilter == null
+                    ? null
+                    : (SQLiteChangeSetTableFilterCallback)OnApplyTableFilter;
+
+                try
                 {
-                    fixed (byte* pointer = data)
+                    unsafe
                     {
-                        var rc = SQLite3.ChangesetApply(
-                            connection.Handle,
-                            data.Length,
-                            (IntPtr)pointer,
-                            filterCallback,
-                            OnConflict,
-                            GCHandle.ToIntPtr(handle));
-
-                        if (context.Exception != null)
+                        fixed (byte* pointer = data)
                         {
-                            ExceptionDispatchInfo.Capture(context.Exception).Throw();
+                            var rc = SQLite3.ChangesetApply(
+                                connection.Handle,
+                                data.Length,
+                                (IntPtr)pointer,
+                                filterCallback,
+                                OnConflict,
+                                GCHandle.ToIntPtr(handle));
+
+                            if (context.Exception != null)
+                            {
+                                ExceptionDispatchInfo.Capture(context.Exception).Throw();
+                            }
+
+                            if (rc == SQLite3.Result.OK)
+                                return;
+
+                            if (rc == SQLite3.Result.Abort && context.AbortedConflict != null)
+                                throw new SQLiteChangeSetConflictException(context.AbortedConflict);
+
+                            throw SQLiteException.New(rc, SQLite3.GetErrmsg(connection.Handle));
                         }
-
-                        if (rc == SQLite3.Result.OK)
-                            return;
-
-                        if (rc == SQLite3.Result.Abort && context.AbortedConflict != null)
-                            throw new SQLiteChangeSetConflictException(context.AbortedConflict);
-
-                        throw SQLiteException.New(rc, SQLite3.GetErrmsg(connection.Handle));
                     }
                 }
-            }
-            finally
-            {
-                handle.Free();
-            }
+                finally
+                {
+                    handle.Free();
+                }
+            });
         }
 
 #if UNITY_2018_1_OR_NEWER

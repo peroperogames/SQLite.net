@@ -1,3 +1,4 @@
+#if !USE_CSHARP_SQLITE && !USE_WP8_NATIVE_SQLITE && !USE_SQLITEPCL_RAW && !UNITY_VISIONOS
 using System;
 using System.IO;
 using System.Linq;
@@ -359,6 +360,34 @@ namespace Gilzoide.SqliteNet.Tests.Editor
         }
 
         [Test]
+        public void ApplyRollsBackWhenConflictAborts()
+        {
+            using var a = Open();
+            using var b = Open();
+            a.CreateTable<ChangeSetRow>();
+            b.CreateTable<ChangeSetRow>();
+            a.Insert(new ChangeSetRow { Id = 1, Name = "a", Value = 1 });
+            a.Insert(new ChangeSetRow { Id = 2, Name = "b", Value = 2 });
+            b.Insert(new ChangeSetRow { Id = 1, Name = "a", Value = 1 });
+
+            using var session = a.BeginChangeSet();
+            a.RunInTransaction(() =>
+            {
+                a.Update(new ChangeSetRow { Id = 1, Name = "new1", Value = 10 });
+                a.Update(new ChangeSetRow { Id = 2, Name = "new2", Value = 20 });
+            });
+            var changeset = session.Generate();
+
+            Assert.Throws<SQLiteChangeSetConflictException>(
+                () => changeset.ApplyTo(b, SQLiteChangeSetConflictAction.Abort));
+
+            // Row 1 was applied before row 2 hit NotFound; the apply transaction
+            // must have rolled the whole target back.
+            Assert.AreEqual(1, b.Table<ChangeSetRow>().Count());
+            Assert.AreEqual("a", b.Find<ChangeSetRow>(1).Name);
+        }
+
+        [Test]
         public void FilterExceptionRollsBackCapture()
         {
             using var a = Open();
@@ -514,3 +543,4 @@ namespace Gilzoide.SqliteNet.Tests.Editor
         }
     }
 }
+#endif
