@@ -1,5 +1,19 @@
 # Changelog
 ## [Unreleased](https://github.com/gilzoide/unity-sqlite-net/compare/1.3.2...HEAD)
+### Added
+- SQLite session extension support: capture net row changes with `BeginChangeSet`/`CaptureChangeSet`,
+  apply them with `ApplyTo`, invert them with `Invert`, diff attached databases and inspect `Changes`
+- Table filters for both capture and apply, plus conflict handling through `SQLiteChangeSetConflict`
+- Native SQLCipher builds now enable `SQLITE_ENABLE_SESSION` and `SQLITE_ENABLE_PREUPDATE_HOOK`
+  on Windows, Linux, Android, iOS, tvOS, macOS and WebGL
+
+### Changed
+- macOS native plugin is now a single universal `Plugins/lib/macOS/sqlcipher.dylib`
+  instead of per-architecture `arm64/` and `x86_64/` folders
+- WebGL ships a prebuilt `Plugins/WebGL/libsqlcipher.a` (SQLCipher + LibTomCrypt),
+  with the `Plugins/sqlite-amalgamation` headers used by `idbvfs`
+- Linux `libsqlcipher.so` links OpenSSL statically and no longer ships `libcrypto.so`
+
 ### Fixed
 - SQLiteException that were storing "not an error" messages now has the correct error messages
 - `CopyFrom` now inserts rows using the mapping of its `ty` argument instead of the runtime type of each row,
