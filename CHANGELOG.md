@@ -4,6 +4,8 @@
 - SQLite session extension support: capture net row changes with `BeginChangeSet`/`CaptureChangeSet`,
   apply them with `ApplyTo`, invert them with `Invert`, diff attached databases and inspect `Changes`
 - Table filters for both capture and apply, plus conflict handling through `SQLiteChangeSetConflict`
+- Managed virtual filesystem injection: `SQLiteVfs.Register`/`Unregister`, `ISQLiteVirtualFileSystem`
+  and `ISQLiteVirtualFile`, with a default `SQLiteFileSystem` implementation
 - Native SQLCipher builds now enable `SQLITE_ENABLE_SESSION` and `SQLITE_ENABLE_PREUPDATE_HOOK`
   on Windows, Linux, Android, iOS, tvOS, macOS and WebGL
 
